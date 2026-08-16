@@ -26,14 +26,19 @@ def load_data():
     
     conn = get_connection()
     cursor = conn.cursor()
+
     cursor.execute("""
-        SELECT id, name, company, unit, unit_quantity, price, quantity, manufacture_date, expiry_date, description 
-        FROM medicine
-    """)
+    SELECT m.id, b.batch_id, m.name, m.company, m.unit, m.unit_quantity,
+           b.price, b.quantity, b.manufacture_date, b.expiry_date, m.description
+    FROM medicine m
+    LEFT JOIN medicine_batch b ON m.id = b.medicine_id
+""")
+
     rows = cursor.fetchall()
+    conn.close()
+
     for row in rows:
         tree.insert("", END, values=row)
-    conn.close()
 
 def add_medicine():
     name = entry_name.get()
@@ -52,17 +57,31 @@ def add_medicine():
 
     conn = get_connection()
     cursor = conn.cursor()
+
     try:
+        # 1. Insert medicine (master)
         cursor.execute("""
-            INSERT INTO medicine (name, company, unit, unit_quantity, price, quantity, manufacture_date, expiry_date, description)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        """, (name, company, unit, unit_quantity, price, quantity, mfg_date, exp_date, description))
+            INSERT INTO medicine (name, company, unit, unit_quantity, description)
+            VALUES (%s,%s,%s,%s,%s)
+        """, (name, company, unit, unit_quantity, description))
+
+        medicine_id = cursor.lastrowid
+
+        # 2. Insert batch
+        cursor.execute("""
+            INSERT INTO medicine_batch 
+            (medicine_id, price, quantity, manufacture_date, expiry_date)
+            VALUES (%s,%s,%s,%s,%s)
+        """, (medicine_id, price, quantity, mfg_date, exp_date))
+
         conn.commit()
         messagebox.showinfo("Success", "Medicine Added")
         load_data()
         clear_form()
+
     except Exception as e:
         messagebox.showerror("Error", f"Error: {e}")
+
     conn.close()
 
 def update_medicine():
@@ -70,6 +89,7 @@ def update_medicine():
     if not selected:
         messagebox.showerror("Error", "Select a medicine")
         return
+
     mid = tree.item(selected[0])['values'][0]
 
     name = entry_name.get()
@@ -82,24 +102,67 @@ def update_medicine():
     exp_date = exp_date_entry.get_date()
     description = text_desc.get("1.0", END).strip()
 
-    if not name or not company or not unit or not unit_quantity or not price or not quantity:
-        messagebox.showerror("Error", "All fields except description are required")
-        return
-
     conn = get_connection()
     cursor = conn.cursor()
+
     try:
+        # update medicine
         cursor.execute("""
             UPDATE medicine 
-            SET name=%s, company=%s, unit=%s, unit_quantity=%s, price=%s, quantity=%s, manufacture_date=%s, expiry_date=%s, description=%s 
+            SET name=%s, company=%s, unit=%s, unit_quantity=%s, description=%s
             WHERE id=%s
-        """, (name, company, unit, unit_quantity, price, quantity, mfg_date, exp_date, description, mid))
+        """, (name, company, unit, unit_quantity, description, mid))
+
+        # update latest batch
+        cursor.execute("""
+            UPDATE medicine_batch
+            SET price=%s, quantity=%s, manufacture_date=%s, expiry_date=%s
+            WHERE medicine_id=%s
+            ORDER BY batch_id DESC
+            LIMIT 1
+        """, (price, quantity, mfg_date, exp_date, mid))
+
         conn.commit()
         messagebox.showinfo("Updated", "Medicine Updated")
         load_data()
         clear_form()
+
     except Exception as e:
         messagebox.showerror("Error", f"Error: {e}")
+
+    conn.close()
+
+def add_batch():
+    selected = tree.selection()
+    if not selected:
+        messagebox.showerror("Error", "Select a medicine first")
+        return
+
+    mid = tree.item(selected[0])['values'][0]
+
+    price = entry_price.get()
+    quantity = entry_quantity.get()
+    mfg_date = mfg_date_entry.get_date()
+    exp_date = exp_date_entry.get_date()
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT INTO medicine_batch 
+            (medicine_id, price, quantity, manufacture_date, expiry_date)
+            VALUES (%s,%s,%s,%s,%s)
+        """, (mid, price, quantity, mfg_date, exp_date))
+
+        conn.commit()
+        messagebox.showinfo("Success", "New Batch Added")
+        load_data()
+        clear_form()
+
+    except Exception as e:
+        messagebox.showerror("Error", f"Error: {e}")
+
     conn.close()
 
 def delete_medicine():
@@ -107,11 +170,15 @@ def delete_medicine():
     if not selected:
         messagebox.showerror("Error", "Select a medicine")
         return
+
     mid = tree.item(selected[0])['values'][0]
 
     conn = get_connection()
     cursor = conn.cursor()
+
+    cursor.execute("DELETE FROM medicine_batch WHERE medicine_id=%s", (mid,))
     cursor.execute("DELETE FROM medicine WHERE id=%s", (mid,))
+
     conn.commit()
     conn.close()
 
@@ -123,37 +190,49 @@ def select_medicine(event):
     selected = tree.selection()
     if selected:
         values = tree.item(selected[0])['values']
+
         entry_name.delete(0, END)
-        entry_name.insert(0, values[1])
-        combo_company.set(values[2])
-        combo_unit.set(values[3])
+        entry_name.insert(0, values[2])   # name
+
+        combo_company.set(values[3])      # company
+        combo_unit.set(values[4])         # unit
+
         entry_unit_qty.delete(0, END)
-        entry_unit_qty.insert(0, values[4])
+        entry_unit_qty.insert(0, values[5])
+
         entry_price.delete(0, END)
-        entry_price.insert(0, values[5])
+        entry_price.insert(0, values[6])
+
         entry_quantity.delete(0, END)
-        entry_quantity.insert(0, values[6])
+        entry_quantity.insert(0, values[7])
 
         # ---------------- Date Fix ----------------
         try:
-            # Manufacture Date
-            if isinstance(values[7], str):
-                mfg_date = datetime.strptime(values[7], "%Y-%m-%d").date()
-            else:
-                mfg_date = values[7].date()  # if datetime object
-            # Expiry Date
-            if isinstance(values[8], str):
-                exp_date = datetime.strptime(values[8], "%Y-%m-%d").date()
-            else:
-                exp_date = values[8].date()
-            mfg_date_entry.set_date(mfg_date)
-            exp_date_entry.set_date(exp_date)
+            def parse_date(value):
+                if value is None:
+                    return None
+                if isinstance(value, date):
+                    return value
+                if isinstance(value, str):
+                    return datetime.strptime(value, "%Y-%m-%d").date()
+                return None
+
+            mfg_date = parse_date(values[8])
+            exp_date = parse_date(values[9])
+
+            if mfg_date:
+                mfg_date_entry.set_date(mfg_date)
+
+            if exp_date:
+                exp_date_entry.set_date(exp_date)
+
         except Exception as e:
             messagebox.showerror("Date Error", f"Cannot parse date: {e}")
             return
 
         text_desc.delete("1.0", END)
-        text_desc.insert(END, values[9])
+        text_desc.insert(END, values[10])
+
         update_unit_label(None)
 
 from datetime import date
@@ -245,6 +324,7 @@ text_desc.pack(pady=5)
 Button(left, text="Add", bg="#28a745", fg="white", command=add_medicine).pack(pady=5)
 Button(left, text="Update", bg="#ffc107", fg="white", command=update_medicine).pack(pady=5)
 Button(left, text="Clear Form", bg="#6c757d", fg="white", command=clear_form).pack(pady=5)
+Button(left, text="Add Stock (Batch)", bg="#007bff", fg="white", command=add_batch).pack(pady=5)
 
 # Right Table
 right = Frame(root, bg="#f8f9fa")
@@ -252,7 +332,7 @@ right.pack(side=RIGHT, fill=BOTH, expand=True, padx=20, pady=20)
 
 Label(right, text="Medicine List", font=("Arial", 16, "bold"), bg="#f8f9fa").pack(pady=10)
 
-columns = ("ID", "Name", "Company", "Unit", "Unit Qty", "Price", "Quantity", "MFG Date", "EXP Date", "Description")
+columns = ("ID", "Batch No", "Name", "Company", "Unit", "Unit Qty", "Price", "Quantity", "MFG Date", "EXP Date", "Description")
 tree = ttk.Treeview(right, columns=columns, show="headings")
 for col in columns:
     tree.heading(col, text=col)
