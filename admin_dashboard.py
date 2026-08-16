@@ -19,6 +19,7 @@ def get_connection():
         print("Error connecting to MySQL:", e)
         return None
 
+
 # ---------------- Dashboard Function ----------------
 def open_dashboard(username):
 
@@ -56,6 +57,17 @@ def open_dashboard(username):
             total = cursor.fetchone()[0]
             conn.close()
             return total
+        return 0
+
+    # ✅ NEW: batch-based stock
+    def get_total_stock():
+        conn = get_connection()
+        if conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT SUM(quantity) FROM medicine_batch")
+            total = cursor.fetchone()[0]
+            conn.close()
+            return total if total else 0
         return 0
 
     def get_today_sales():
@@ -103,18 +115,17 @@ def open_dashboard(username):
         win = Toplevel(root)
         win.title("Update Profile")
         win.geometry("400x250")
-        win.resizable(False, False)
 
         Label(win, text="Update Profile", font=("Arial", 16, "bold")).pack(pady=10)
 
-        Label(win, text="Username:", font=("Arial", 12)).pack(pady=(10, 0))
-        user_entry = Entry(win, font=("Arial", 12))
+        Label(win, text="Username:").pack()
+        user_entry = Entry(win)
         user_entry.insert(0, username)
-        user_entry.pack(pady=5)
+        user_entry.pack()
 
-        Label(win, text="Password:", font=("Arial", 12)).pack(pady=(10, 0))
-        pass_entry = Entry(win, show="*", font=("Arial", 12))
-        pass_entry.pack(pady=5)
+        Label(win, text="Password:").pack()
+        pass_entry = Entry(win, show="*")
+        pass_entry.pack()
 
         def save():
             conn = get_connection()
@@ -129,14 +140,19 @@ def open_dashboard(username):
                 messagebox.showinfo("Success", "Profile Updated")
                 win.destroy()
 
-        Button(win, text="Save", width=15, font=("Arial", 12), command=save).pack(pady=20)
+        Button(win, text="Save", command=save).pack(pady=10)
 
-    # ---------------- Navbar ----------------
+    # ---------------- TOP BAR ----------------
     top = Frame(root, bg="#17a2b8", height=60)
     top.pack(fill="x")
 
-    Label(top, text="Admin Dashboard", bg="#17a2b8",
-          fg="white", font=("Arial", 18, "bold")).pack(side=LEFT, padx=20)
+    Label(
+        top,
+        text="Admin Dashboard",
+        bg="#17a2b8",
+        fg="white",
+        font=("Arial", 18, "bold")
+    ).pack(side=LEFT, padx=20)
 
     menu = Menu(root, tearoff=0)
     menu.add_command(label="Update Profile", command=update_profile)
@@ -146,12 +162,18 @@ def open_dashboard(username):
     def show_menu(event):
         menu.tk_popup(event.x_root, event.y_root)
 
-    user_btn = Button(top, text=username, bg="#17a2b8",
-                      fg="white", font=("Arial", 12, "bold"), bd=0)
+    user_btn = Button(
+        top,
+        text=username,
+        bg="#17a2b8",
+        fg="white",
+        font=("Arial", 12, "bold"),
+        bd=0
+    )
     user_btn.pack(side=RIGHT, padx=20)
     user_btn.bind("<Button-1>", show_menu)
 
-    # ---------------- Main Layout ----------------
+    # ---------------- MAIN ----------------
     main = Frame(root, bg="#f8f9fa")
     main.pack(fill=BOTH, expand=True, padx=50, pady=50)
 
@@ -167,14 +189,18 @@ def open_dashboard(username):
     Button(left, text="Manage Stock", width=20, command=manage_stock).pack(pady=10)
     Button(left, text="View Reports", width=20, command=view_reports).pack(pady=10)
 
-    # ---------------- RIGHT (Light Blue) ----------------
+    # ---------------- RIGHT ----------------
     right = Frame(main, bg="#d0ebff", bd=2, relief="groove")
     right.pack(side=RIGHT, fill=BOTH, expand=True)
 
-    Label(right, text=f"Welcome, {username}",
-          bg="#d0ebff", font=("Arial", 22, "bold")).pack(pady=20)
+    Label(
+        right,
+        text=f"Welcome, {username}",
+        bg="#d0ebff",
+        font=("Arial", 22, "bold")
+    ).pack(pady=20)
 
-    # ---------------- Cards ----------------
+    # ---------------- CARDS ----------------
     def create_card(parent, title, value):
         frame = Frame(parent, bg="white", width=200, height=110, bd=1, relief="solid")
         frame.pack_propagate(False)
@@ -182,7 +208,7 @@ def open_dashboard(username):
         Label(frame, text=title, bg="white", fg="#007bff",
               font=("Arial", 12, "bold")).pack(pady=(15, 5))
 
-        Label(frame, text=value, bg="white", fg="black",
+        Label(frame, text=value, bg="white",
               font=("Arial", 16, "bold")).pack()
 
         return frame
@@ -191,22 +217,20 @@ def open_dashboard(username):
     cards.pack(pady=20)
 
     def refresh_cards():
-        # Clear old cards
-        for widget in cards.winfo_children():
-            widget.destroy()
+        for w in cards.winfo_children():
+            w.destroy()
 
-        # Updated values from database
-        card_titles = [
+        card_data = [
             ("Pharmacists", get_total_pharmacists()),
             ("Companies", get_total_companies()),
             ("Medicines", get_total_medicines()),
+            ("Total Stock", get_total_stock()),   # ✅ FIXED
             ("Today's Sales", get_today_sales()),
             ("Total Sales", get_total_sales())
         ]
 
-        row = 0
-        col = 0
-        for title, value in card_titles:
+        row = col = 0
+        for title, value in card_data:
             card = create_card(cards, title, value)
             card.grid(row=row, column=col, padx=15, pady=15)
             col += 1
@@ -214,15 +238,13 @@ def open_dashboard(username):
                 col = 0
                 row += 1
 
-        # Auto refresh every 5 seconds
         root.after(5000, refresh_cards)
 
-    # Initial call to populate cards
     refresh_cards()
 
     root.mainloop()
 
-# ---------------- Run ----------------
+
+# ---------------- RUN ----------------
 if __name__ == "__main__":
-    username = "admin"
-    open_dashboard(username)
+    open_dashboard("admin")
